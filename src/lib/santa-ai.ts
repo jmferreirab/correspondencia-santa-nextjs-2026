@@ -49,33 +49,23 @@ export async function generarRespuesta({
   return withSpan(
     "santa.generate_response",
     async (span) => {
-      const ai = await withSpan("santa.get_ai_client", () => getAiClient());
-
-      const response = await withSpan(
-        "santa.gemini_generate_content",
-        () =>
-          ai.models.generateContent({
-            model: GEMINI_MODEL,
-            contents: `Carta de ${nombre || "un amigo"} desde ${
-              ciudad || "algún lugar del mundo"
-            }:\n\n${carta}`,
-            config: {
-              candidateCount: 1,
-              systemInstruction: SANTA_SYSTEM_PROMPT,
-              maxOutputTokens: 2024,
-              thinkingConfig: {
-                thinkingLevel: ThinkingLevel.LOW,
-                includeThoughts: true,
-              },
-              abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            },
-          }),
-        {
-          "gen_ai.system": "google_vertex_ai",
-          "gen_ai.request.model": GEMINI_MODEL,
-          "gen_ai.request.location": GEMINI_LOCATION,
-        }
-      );
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `Carta de ${nombre || "un amigo"} desde ${
+          ciudad || "algún lugar del mundo"
+        }:\n\n${carta}`,
+        config: {
+          candidateCount: 1,
+          systemInstruction: SANTA_SYSTEM_PROMPT,
+          maxOutputTokens: 2024,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+            includeThoughts: true,
+          },
+          abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      });
 
       if (process.env.DEBUG || process.env.NODE_ENV === "development") {
         const thoughts = response.candidates?.[0]?.content?.parts
@@ -116,6 +106,9 @@ export async function generarRespuesta({
       return text;
     },
     {
+      "gen_ai.system": "google_vertex_ai",
+      "gen_ai.request.model": GEMINI_MODEL,
+      "gen_ai.request.location": GEMINI_LOCATION,
       "santa.letter_length": carta.length,
     }
   );

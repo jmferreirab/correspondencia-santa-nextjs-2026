@@ -38,9 +38,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const validacion = await withSpan("carta.validate", () =>
-      validarCampos(payload)
-    );
+    const validacion = validarCampos(payload);
     if (!validacion.ok) {
       return NextResponse.json({ error: validacion.error }, { status: 400 });
     }

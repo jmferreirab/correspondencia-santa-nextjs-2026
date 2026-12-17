@@ -70,3 +70,27 @@ We initially tried `@google-cloud/opentelemetry-cloud-trace-exporter`, which hit
 - `npm run lint` passed with 0 errors.
 - `npm run build` passed (`next build` compiled and type-checked cleanly).
 - Live `next dev` trace output confirmed the full 8-span waterfall for `POST /api/carta`, clearly isolating the `~8.76s` Vertex AI `fetch` from `~329ms` of SDK/auth overhead and `0.1ms` of local storage.
+
+---
+
+## 7. Trace Noise Audit & Simplification Recommendations
+
+An audit of the current instrumentation identified several places where short-lived or stacked spans add visual noise in both the local ASCII waterfall and Cloud Trace without adding proportional diagnostic value. The following simplifications have been applied:
+
+### Strongest Candidates for Removal / Consolidation
+
+- **Remove `santa.get_ai_client` ([`src/lib/santa-ai.ts`](src/lib/santa-ai.ts)):**
+  The span has been removed. `getAiClient()` still checks `GOOGLE_CLOUD_PROJECT`, constructs `GoogleGenAI` once, and caches it in `cachedAi`; object construction is local, while credential fetching and API validation occur lazily during `generateContent()`.
+- **Merge `santa.gemini_generate_content` into `santa.generate_response` ([`src/lib/santa-ai.ts`](src/lib/santa-ai.ts)):**
+  The nested span has been removed. `gen_ai.system`, `gen_ai.request.model`, and `gen_ai.request.location` are now attributes on `santa.generate_response`, leaving the auto-instrumented outbound `fetch` span available to distinguish the network request.
+
+### Spans Worth Keeping (or Deferring Removal) for Future Coverage
+
+- **`carta.parse_payload` ([`src/app/api/carta/route.ts`](src/app/api/carta/route.ts)):**
+  The span is retained to observe incoming body reads and JSON parsing.
+- **`carta.validate` ([`src/app/api/carta/route.ts`](src/app/api/carta/route.ts)):**
+  The span has been removed because validation currently consists only of `typeof`, `.trim()`, and `.length` checks. The validation itself remains in place; only its trace span was removed.
+- **`carta.store` and `carta.list` ([`src/app/api/carta/route.ts`](src/app/api/carta/route.ts)):**
+  Both spans are retained for future coverage if the in-memory operations migrate to a real database (Firestore/Postgres).
+- **Deferred: static-asset filtering in production ([`src/instrumentation.node.ts`](src/instrumentation.node.ts)):**
+  `isNoisyDevSpan()` currently filters `/_next/static`, `/_next/image`, `/__nextjs`, and `/favicon.ico` only in `createDevConsoleExporter()`. If those paths create noise in Cloud Trace, the same filter can be promoted to a shared `SpanProcessor` or `Sampler`.
