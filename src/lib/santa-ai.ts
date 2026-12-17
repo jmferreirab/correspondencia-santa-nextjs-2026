@@ -65,15 +65,20 @@ export async function generarRespuesta({
   });
 
   if (process.env.DEBUG || process.env.NODE_ENV === "development") {
-    console.log("Model response:", response);
-
     const thoughts = response.candidates?.[0]?.content?.parts
       ?.filter((part) => part.thought && part.text)
       .map((part) => part.text)
       .join("\n");
-    if (thoughts) {
-      console.log("Santa thinking:\n", thoughts);
-    }
+
+    console.log(
+      JSON.stringify({
+        severity: "DEBUG",
+        message: "Model response",
+        response,
+        text: response.text,
+        ...(thoughts ? { santaThinking: thoughts } : {}),
+      })
+    );
   }
 
   const finishReason = response.candidates?.[0]?.finishReason;
