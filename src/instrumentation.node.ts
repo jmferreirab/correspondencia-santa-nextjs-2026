@@ -8,40 +8,172 @@ type TraceExporter = NodeSDKConfiguration["traceExporter"];
 type ExportedSpan = Parameters<TraceExporter["export"]>[0][number];
 
 const SERVICE_NAME = "correspondencia-santa";
+const BAR_WIDTH = 20;
+const NAME_WIDTH = 34;
 
-function formatHrTimeMs(
-  start: [number, number],
-  end: [number, number]
+const NOISY_PATH_PREFIXES = [
+  "/_next/static",
+  "/_next/image",
+  "/__nextjs",
+  "/favicon.ico",
+];
+
+function hrToMs(hr: [number, number]): number {
+  return hr[0] * 1000 + hr[1] / 1_000_000;
+}
+
+function isNoisyDevSpan(span: ExportedSpan): boolean {
+  const target =
+    (span.attributes["url.path"] as string | undefined) ??
+    (span.attributes["http.target"] as string | undefined) ??
+    span.name;
+
+  return NOISY_PATH_PREFIXES.some((prefix) => target.includes(prefix));
+}
+
+function renderWaterfallBar(
+  offsetMs: number,
+  durationMs: number,
+  totalMs: number
 ): string {
-  const durationMs =
-    (end[0] - start[0]) * 1000 + (end[1] - start[1]) / 1_000_000;
-  return durationMs.toFixed(1);
+  const safeTotal = Math.max(totalMs, 0.1);
+  const startIdx = Math.min(
+    BAR_WIDTH - 1,
+    Math.max(0, Math.floor((offsetMs / safeTotal) * BAR_WIDTH))
+  );
+  const spanCols = Math.max(1, Math.round((durationMs / safeTotal) * BAR_WIDTH));
+  const endIdx = Math.min(BAR_WIDTH, startIdx + spanCols);
+
+  let bar = "";
+  for (let i = 0; i < BAR_WIDTH; i++) {
+    if (i >= startIdx && i < endIdx) {
+      bar += spanCols === 1 && durationMs / safeTotal < 0.05 ? "▌" : "█";
+    } else {
+      bar += " ";
+    }
+  }
+  return `[${bar}]`;
+}
+
+function formatTraceWaterfall(traceId: string, spans: ExportedSpan[]): string {
+  const traceStartMs = Math.min(...spans.map((s) => hrToMs(s.startTime)));
+  const traceEndMs = Math.max(...spans.map((s) => hrToMs(s.endTime)));
+  const totalMs = Math.max(traceEndMs - traceStartMs, 0.1);
+
+  const byId = new Set(spans.map((s) => s.spanContext().spanId));
+  const children = new Map<string, ExportedSpan[]>();
+  const roots: ExportedSpan[] = [];
+
+  for (const span of spans) {
+    const parentId = span.parentSpanContext?.spanId;
+    if (parentId && byId.has(parentId)) {
+      const list = children.get(parentId) ?? [];
+      list.push(span);
+      children.set(parentId, list);
+    } else {
+      roots.push(span);
+    }
+  }
+
+  const byStart = (a: ExportedSpan, b: ExportedSpan) =>
+    hrToMs(a.startTime) - hrToMs(b.startTime);
+  roots.sort(byStart);
+  for (const list of children.values()) {
+    list.sort(byStart);
+  }
+
+  const lines: string[] = [
+    `\n[otel] trace ${traceId.slice(0, 12)} (${totalMs.toFixed(1)}ms total, ${spans.length} spans)`,
+  ];
+
+  const visit = (span: ExportedSpan, prefix: string, isLast: boolean, isRoot: boolean) => {
+    const startMs = hrToMs(span.startTime);
+    const endMs = hrToMs(span.endTime);
+    const durationMs = Math.max(0, endMs - startMs);
+    const offsetMs = Math.max(0, startMs - traceStartMs);
+
+    const connector = isRoot ? "" : isLast ? "└─ " : "├─ ";
+    const label = `${prefix}${connector}${span.name}`;
+    const paddedLabel =
+      label.length > NAME_WIDTH
+        ? `${label.slice(0, NAME_WIDTH - 1)}…`
+        : label.padEnd(NAME_WIDTH, " ");
+
+    const bar = renderWaterfallBar(offsetMs, durationMs, totalMs);
+    const timing = `${durationMs.toFixed(1).padStart(7, " ")}ms (+${offsetMs.toFixed(1)}ms)`;
+    const status =
+      span.status.code === 2
+        ? ` ERROR(${span.status.message ?? "unknown"})`
+        : "";
+
+    lines.push(`${paddedLabel} ${bar} ${timing}${status}`);
+
+    const kids = children.get(span.spanContext().spanId) ?? [];
+    const nextPrefix = isRoot ? "" : `${prefix}${isLast ? "   " : "│  "}`;
+    kids.forEach((child, idx) => {
+      visit(child, nextPrefix, idx === kids.length - 1, false);
+    });
+  };
+
+  roots.forEach((root, idx) => {
+    visit(root, "", idx === roots.length - 1, true);
+  });
+
+  return lines.join("\n");
 }
 
 /**
- * Lightweight zero-Docker exporter for local `next dev` that prints one
- * readable line per finished span.
+ * Lightweight zero-Docker exporter for local `next dev` that buffers spans
+ * per trace and prints a clean ASCII waterfall once the trace completes.
  */
 function createDevConsoleExporter(): TraceExporter {
+  const pending = new Map<
+    string,
+    { spans: ExportedSpan[]; timer: ReturnType<typeof setTimeout> }
+  >();
+
+  const flushTrace = (traceId: string) => {
+    const entry = pending.get(traceId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pending.delete(traceId);
+    if (entry.spans.length > 0) {
+      console.log(formatTraceWaterfall(traceId, entry.spans));
+    }
+  };
+
   return {
     export(spans: ExportedSpan[], resultCallback) {
       for (const span of spans) {
-        const ctx = span.spanContext();
-        const durationMs = formatHrTimeMs(span.startTime, span.endTime);
-        const parent = span.parentSpanContext?.spanId
-          ? ` parent=${span.parentSpanContext.spanId}`
-          : "";
-        const status =
-          span.status.code === 2
-            ? ` ERROR(${span.status.message ?? "unknown"})`
-            : "";
-        console.log(
-          `[otel] ${span.name} ${durationMs}ms trace=${ctx.traceId} span=${ctx.spanId}${parent}${status}`
-        );
+        if (isNoisyDevSpan(span)) continue;
+
+        const traceId = span.spanContext().traceId;
+        const existing = pending.get(traceId);
+        if (existing) {
+          existing.spans.push(span);
+          clearTimeout(existing.timer);
+          const hasRoot = existing.spans.some(
+            (s) => !s.parentSpanContext?.spanId
+          );
+          existing.timer = setTimeout(
+            () => flushTrace(traceId),
+            hasRoot ? 50 : 1500
+          );
+        } else {
+          const isRoot = !span.parentSpanContext?.spanId;
+          pending.set(traceId, {
+            spans: [span],
+            timer: setTimeout(() => flushTrace(traceId), isRoot ? 50 : 1500),
+          });
+        }
       }
       resultCallback({ code: 0 });
     },
-    async shutdown() {},
+    async shutdown() {
+      for (const traceId of [...pending.keys()]) {
+        flushTrace(traceId);
+      }
+    },
   };
 }
 
@@ -61,7 +193,7 @@ function createCloudTelemetryExporter(): TraceExporter {
 }
 
 function selectTraceExporter(): TraceExporter {
-  // If an explicit OTLP endpoint is configured (e.g. local Jaeger later), use it.
+  // If an explicit OTLP endpoint is configured (e.g. local viewer), use it.
   if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
     return new OTLPTraceExporter();
   }
@@ -89,8 +221,9 @@ if (!globalForOtel.__otelSdkStarted) {
     traceExporter: selectTraceExporter(),
     instrumentations: [
       getNodeAutoInstrumentations({
-        // Avoid noisy filesystem spans during Next.js compilation/HMR.
         "@opentelemetry/instrumentation-fs": { enabled: false },
+        "@opentelemetry/instrumentation-dns": { enabled: false },
+        "@opentelemetry/instrumentation-net": { enabled: false },
       }),
     ],
   });
