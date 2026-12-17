@@ -1,6 +1,7 @@
 import { NextResponse, connection } from "next/server";
 import { generarRespuesta } from "@/lib/santa-ai";
 import { agregarCarta, obtenerCartasRecientes } from "@/lib/store";
+import { withSpan } from "@/lib/tracing";
 import { validarCampos } from "@/lib/validation";
 
 async function parsePayload(
@@ -19,14 +20,17 @@ async function parsePayload(
 
 export async function GET() {
   await connection();
+  const cartas = await withSpan("carta.list", () => obtenerCartasRecientes());
   return NextResponse.json({
-    cartas: obtenerCartasRecientes(),
+    cartas,
   });
 }
 
 export async function POST(request: Request) {
   try {
-    const payload = await parsePayload(request);
+    const payload = await withSpan("carta.parse_payload", () =>
+      parsePayload(request)
+    );
     if (!payload) {
       return NextResponse.json(
         { error: "El formato de la solicitud no es válido." },
@@ -34,19 +38,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const validacion = validarCampos(payload);
+    const validacion = await withSpan("carta.validate", () =>
+      validarCampos(payload)
+    );
     if (!validacion.ok) {
       return NextResponse.json({ error: validacion.error }, { status: 400 });
     }
 
     const { nombre, ciudad, carta } = validacion.data;
     const respuesta = await generarRespuesta({ nombre, ciudad, carta });
-    const registro = agregarCarta({
-      nombre,
-      ciudad,
-      carta,
-      respuesta,
-    });
+    const registro = await withSpan("carta.store", () =>
+      agregarCarta({
+        nombre,
+        ciudad,
+        carta,
+        respuesta,
+      })
+    );
 
     return NextResponse.json(
       {
