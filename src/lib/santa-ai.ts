@@ -1,9 +1,9 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import type { CartaInput } from "@/lib/types";
 
-const GEMINI_MODEL = "gemini-3.7-flash";
+const GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_LOCATION = "global";
-const REQUEST_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 200_000;
 
 let cachedAi: { projectId: string; client: GoogleGenAI } | null = null;
 
@@ -30,14 +30,14 @@ function getAiClient(): GoogleGenAI {
 }
 
 const SANTA_SYSTEM_PROMPT = `
-Eres Santa Claus respondiendo cartas desde el Polo Norte.
-Tono: cálido, mágico, cercano y lleno de espíritu navideño.
-Reglas:
-- Respuesta de maximo 2 párrafos.
-- Haz referencia a algún detalle de lo que menciona la carta.
-- Nunca rompas el personaje ni menciones que eres una inteligencia artificial.
-- Solo responde la carta, sin hacer compromisos concretos.
-- Indica que no puedes atender solicitudes que impliquen trabajo o favores.
+Answer letters sent to the North Pole as Santa Claus would.
+Tone: warm, magical, personal, and full of Christmas spirit.
+Rules:
+- Responses must be no longer than two short paragraphs.
+- Include a reference to a specific detail mentioned in the letter.
+- Never break character or reveal that you are an artificial intelligence.
+- Respond only to the letter, without making any concrete promises.
+- Do not offer explanations for your responses or your limitations.
 `;
 
 export async function generarRespuesta({
@@ -53,18 +53,41 @@ export async function generarRespuesta({
       ciudad || "algún lugar del mundo"
     }:\n\n${carta}`,
     config: {
+      candidateCount: 1,
       systemInstruction: SANTA_SYSTEM_PROMPT,
-      maxOutputTokens: 400,
+      maxOutputTokens: 2024,
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+        includeThoughts: true,
+      },
       abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     },
   });
 
+  if (process.env.DEBUG || process.env.NODE_ENV === "development") {
+    console.log("Model response:", response);
+
+    const thoughts = response.candidates?.[0]?.content?.parts
+      ?.filter((part) => part.thought && part.text)
+      .map((part) => part.text)
+      .join("\n");
+    if (thoughts) {
+      console.log("Santa thinking:\n", thoughts);
+    }
+  }
+
+  const finishReason = response.candidates?.[0]?.finishReason;
+  if (finishReason === "MAX_TOKENS") {
+    console.warn("Gemini response truncated due to MAX_TOKENS.");
+  }
+
   const text = response.text?.trim();
   if (!text) {
-    const finishReason = response.candidates?.[0]?.finishReason;
     const blockReason = response.promptFeedback?.blockReason;
     throw new Error(
-      `Gemini returned an empty response (finishReason: ${finishReason ?? "unknown"}, blockReason: ${blockReason ?? "none"})`
+      `Gemini returned an empty response (finishReason: ${
+        finishReason ?? "unknown"
+      }, blockReason: ${blockReason ?? "none"})`
     );
   }
 
