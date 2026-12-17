@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import type { CartaInput } from "@/lib/types";
 
 const GEMINI_MODEL = "gemini-3.7-flash";
-const GEMINI_LOCATION = "us-central1";
+const GEMINI_LOCATION = "global";
 const REQUEST_TIMEOUT_MS = 15_000;
 
 let cachedAi: { projectId: string; client: GoogleGenAI } | null = null;
