@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import type { CartaInput } from "@/lib/types";
 
 const GEMINI_MODEL = "gemini-3.7-flash";
 const GEMINI_LOCATION = "us-central1";
@@ -38,12 +39,6 @@ Reglas:
 - Solo responde la carta, sin hacer compromisos concretos.
 - Indica que no puedes atender solicitudes que impliquen trabajo o favores.
 `;
-
-export interface CartaInput {
-  nombre: string;
-  ciudad: string;
-  carta: string;
-}
 
 export async function generarRespuesta({
   nombre,

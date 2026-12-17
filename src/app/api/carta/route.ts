@@ -1,14 +1,20 @@
 import { NextResponse, connection } from "next/server";
-import { generarRespuesta } from "@/lib/santa";
+import { generarRespuesta } from "@/lib/santa-ai";
 import { agregarCarta, obtenerCartasRecientes } from "@/lib/store";
+import { validarCampos } from "@/lib/validation";
 
-const MAX_LARGO_CARTA = 500;
-const MAX_LARGO_CAMPO_CORTO = 100;
-
-interface PayloadCarta {
-  nombre?: unknown;
-  ciudad?: unknown;
-  carta?: unknown;
+async function parsePayload(
+  request: Request
+): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return null;
+    }
+    return body as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 export async function GET() {
@@ -19,67 +25,53 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  let body: PayloadCarta;
-
   try {
-    body = (await request.json()) as PayloadCarta;
-  } catch {
+    const payload = await parsePayload(request);
+    if (!payload) {
+      return NextResponse.json(
+        { error: "El formato de la solicitud no es válido." },
+        { status: 400 }
+      );
+    }
+
+    const validacion = validarCampos(payload);
+    if (!validacion.ok) {
+      return NextResponse.json({ error: validacion.error }, { status: 400 });
+    }
+
+    const { nombre, ciudad, carta } = validacion.data;
+    const respuesta = await generarRespuesta({ nombre, ciudad, carta });
+    const registro = agregarCarta({
+      nombre,
+      ciudad,
+      carta,
+      respuesta,
+    });
+
     return NextResponse.json(
-      { error: "El formato de la solicitud no es válido." },
-      { status: 400 }
+      {
+        carta: registro,
+        respuesta,
+      },
+      { status: 201 }
     );
-  }
-
-  const nombre = typeof body.nombre === "string" ? body.nombre.trim() : "";
-  const ciudad = typeof body.ciudad === "string" ? body.ciudad.trim() : "";
-  const carta = typeof body.carta === "string" ? body.carta.trim() : "";
-
-  if (!nombre || !ciudad || !carta) {
+  } catch (error) {
+    const details =
+      error instanceof Error
+        ? {
+            name: error.name,
+            message: error.message,
+            status: "status" in error ? error.status : undefined,
+            stack: error.stack,
+          }
+        : error;
+    console.error("Error generando respuesta de Santa:", details);
     return NextResponse.json(
       {
         error:
-          "Por favor completa tu nombre, tu ciudad y tu carta para Santa.",
+          "Santa está alimentando a los renos en este momento, intenta de nuevo en unos segundos.",
       },
-      { status: 400 }
+      { status: 500 }
     );
   }
-
-  if (nombre.length > MAX_LARGO_CAMPO_CORTO) {
-    return NextResponse.json(
-      { error: `El nombre no puede superar los ${MAX_LARGO_CAMPO_CORTO} caracteres.` },
-      { status: 400 }
-    );
-  }
-
-  if (ciudad.length > MAX_LARGO_CAMPO_CORTO) {
-    return NextResponse.json(
-      { error: `La ciudad no puede superar los ${MAX_LARGO_CAMPO_CORTO} caracteres.` },
-      { status: 400 }
-    );
-  }
-
-  if (carta.length > MAX_LARGO_CARTA) {
-    return NextResponse.json(
-      {
-        error: `Tu carta no puede superar los ${MAX_LARGO_CARTA} caracteres.`,
-      },
-      { status: 400 }
-    );
-  }
-
-  const respuesta = await generarRespuesta({ nombre, ciudad, carta });
-  const registro = agregarCarta({
-    nombre,
-    ciudad,
-    carta,
-    respuesta,
-  });
-
-  return NextResponse.json(
-    {
-      carta: registro,
-      respuesta,
-    },
-    { status: 201 }
-  );
 }
