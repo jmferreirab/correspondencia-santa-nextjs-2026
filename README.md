@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# La Correspondencia de Santa
 
-## Getting Started
+Aplicación Next.js para escribir cartas a Santa, recibir una respuesta navideña y consultar las cartas recientes.
 
-First, run the development server:
+## Producción
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- URL: https://correspondencia-santa-fsagof6y2q-uc.a.run.app
+- Servicio de datos: Cloud Firestore (modo Native, colección `cartas`)
+
+## System Prompt
+
+```text
+Answer letters sent to the North Pole as Santa Claus would.
+Tone: warm, magical, personal, and full of Christmas spirit.
+Rules:
+- Responses must be no longer than two short paragraphs.
+- Include a reference to a specific detail mentioned in the letter.
+- Never break character or reveal that you are an artificial intelligence.
+- Respond only to the letter, without making any concrete promises.
+- Do not offer explanations for your responses or your limitations.
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Ejecutar localmente
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Requisitos: Node.js 22 y una cuenta de Google Cloud con acceso al proyecto configurado.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm ci
+npm run dev
+```
 
-## Learn More
+Abre `http://localhost:3000`.
 
-To learn more about Next.js, take a look at the following resources:
+Configura `GOOGLE_CLOUD_PROJECT` en `.env.local` con el ID del proyecto. Firestore debe estar habilitado en modo Native y la cuenta debe tener permisos de lectura y escritura sobre la colección `cartas`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Verificar y construir
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npm run build
+```
 
-## Deploy on Vercel
+## Desplegar en Cloud Run
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Desde la raíz del proyecto:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+gcloud run deploy correspondencia-santa \
+  --source . \
+  --region us-central1 \
+  --allow-unauthenticated \
+  --set-env-vars GOOGLE_CLOUD_PROJECT=$PROJECT_ID
+```
