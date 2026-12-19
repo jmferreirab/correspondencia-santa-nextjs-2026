@@ -48,19 +48,21 @@ export default nextConfig;
 
 ---
 
-### 2. Lógica de Respuesta de Santa y Almacén en Memoria
+### 2. Tipos Compartidos, Respuesta de Santa y Persistencia
 
 #### [NEW] [src/lib/santa.ts](file:///t:/experiments/12-days-gemini/correspondencia-santa/src/lib/santa.ts)
-- Definir la interfaz `CartaInput` (`{ nombre: string; ciudad: string; carta: string }`).
+- Importar `CartaInput`, derivado del tipo canónico `Carta` en `src/lib/types.ts`.
 - Implementar `generarRespuesta({ nombre, ciudad, carta }: CartaInput): Promise<string>`:
   - Devuelve una carta de respuesta cálida y festiva en español seleccionada entre múltiples plantillas (p. ej. 4 plantillas distintas basadas en índice pseudoaleatorio o hash determinista/rotativo).
   - Cada plantilla utiliza el `nombre` y la `ciudad` del remitente, agradece su carta y menciona a los elfos, a Rodolfo y/o al trineo.
   - Al retornar `Promise<string>` y estar aislada en su propio módulo, reemplazarla en el futuro por una llamada a un SDK de IA (como Gemini) requerirá únicamente modificar el cuerpo de esta función.
 
-#### [NEW] [src/lib/store.ts](file:///t:/experiments/12-days-gemini/correspondencia-santa/src/lib/store.ts)
-- Definir el tipo `RegistroCarta` (`id`, `nombre`, `ciudad`, `carta`, `respuesta`, `creadaEn`).
-- Mantener una lista en memoria en `globalThis` (para preservar el estado entre recargas en desarrollo y compartirlo en el proceso del servidor en producción), limitada a las últimas 30 cartas para controlar el uso de memoria.
-- Exportar `agregarCarta(...)` y `obtenerCartasRecientes()`.
+#### [NEW] [src/lib/types.ts](file:///t:/experiments/12-days-gemini/correspondencia-santa/src/lib/types.ts)
+- Definir el tipo canónico `Carta` y derivar `CartaInput` y `CartaReciente` con `Pick`, sin repetir sus campos.
+- Usar `createdAt` como nombre único del timestamp en modelos y respuestas.
+
+#### [NEW] [src/lib/firestore.ts](file:///t:/experiments/12-days-gemini/correspondencia-santa/src/lib/firestore.ts)
+- Guardar y consultar cartas en Firestore usando `Carta` como modelo compartido y `FieldValue.serverTimestamp()` para `createdAt`.
 
 ---
 

@@ -31,7 +31,7 @@ npm run dev
 
 Abre `http://localhost:3000`.
 
-Configura `GOOGLE_CLOUD_PROJECT` en `.env.local` con el ID del proyecto. Firestore debe estar habilitado en modo Native y la cuenta debe tener permisos de lectura y escritura sobre la colección `cartas`.
+Configura `GOOGLE_CLOUD_PROJECT` en `.env.local` con el ID del proyecto y autentícate localmente con `gcloud auth application-default login`. No se requieren claves API ni archivos JSON de credenciales. Firestore debe estar habilitado en modo Native y la cuenta debe tener permisos de lectura y escritura sobre la colección `cartas`. En Cloud Run, concede esos permisos a la cuenta de servicio del runtime para que Firestore use ADC.
 
 ## Verificar y construir
 
