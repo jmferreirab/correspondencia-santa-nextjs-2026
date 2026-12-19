@@ -1,8 +1,4 @@
-export interface CartaInput {
-  nombre: string;
-  ciudad: string;
-  carta: string;
-}
+import type { CartaInput } from "@/lib/types";
 
 type PlantillaSanta = (datos: {
   nombre: string;

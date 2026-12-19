@@ -1,7 +1,8 @@
 import { NextResponse, connection } from "next/server";
+import { obtenerCartasRecientes, guardarCarta } from "@/lib/firestore";
 import { generarRespuesta } from "@/lib/santa-ai";
-import { agregarCarta, obtenerCartasRecientes } from "@/lib/store";
 import { withSpan } from "@/lib/tracing";
+import type { Carta } from "@/lib/types";
 import { validarCampos } from "@/lib/validation";
 
 async function parsePayload(
@@ -21,9 +22,7 @@ async function parsePayload(
 export async function GET() {
   await connection();
   const cartas = await withSpan("carta.list", () => obtenerCartasRecientes());
-  return NextResponse.json({
-    cartas,
-  });
+  return NextResponse.json({ cartas });
 }
 
 export async function POST(request: Request) {
@@ -45,14 +44,29 @@ export async function POST(request: Request) {
 
     const { nombre, ciudad, carta } = validacion.data;
     const respuesta = await generarRespuesta({ nombre, ciudad, carta });
-    const registro = await withSpan("carta.store", () =>
-      agregarCarta({
-        nombre,
-        ciudad,
-        carta,
-        respuesta,
-      })
-    );
+
+    let id = crypto.randomUUID();
+    try {
+      id = await withSpan("carta.store", () =>
+        guardarCarta({
+          nombre,
+          ciudad,
+          carta,
+          respuesta,
+        })
+      );
+    } catch (error) {
+      console.error("No se pudo guardar la carta en Firestore:", error);
+    }
+
+    const registro: Carta = {
+      id,
+      nombre,
+      ciudad,
+      carta,
+      respuesta,
+      createdAt: new Date().toISOString(),
+    };
 
     return NextResponse.json(
       {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { RegistroCarta } from "@/lib/store";
+import type { Carta, CartaReciente } from "@/lib/types";
 
 const SUGERENCIAS_RAPIDAS = [
   "Quiero pedir un libro de aventuras y un rompecabezas para compartir en familia.",
@@ -34,6 +34,17 @@ function formatearFecha(iso: string): string {
   }
 }
 
+async function cargarCartasRecientes(): Promise<CartaReciente[] | null> {
+  try {
+    const res = await fetch("/api/cartas", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { cartas?: CartaReciente[] };
+    return Array.isArray(data.cartas) ? data.cartas : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function CorrespondenciaSanta() {
   const baseId = useId();
   const nombreId = `${baseId}-nombre`;
@@ -57,28 +68,19 @@ export default function CorrespondenciaSanta() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("postal");
-  const [postalActual, setPostalActual] = useState<RegistroCarta | null>(null);
-  const [cartasRecientes, setCartasRecientes] = useState<RegistroCarta[]>([]);
+  const [postalActual, setPostalActual] = useState<Carta | null>(null);
+  const [cartasRecientes, setCartasRecientes] = useState<CartaReciente[]>([]);
   const [cargandoRecientes, setCargandoRecientes] = useState(true);
 
   useEffect(() => {
     let activo = true;
 
     async function cargarRecientes() {
-      try {
-        const res = await fetch("/api/carta", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { cartas?: RegistroCarta[] };
-        if (activo && Array.isArray(data.cartas)) {
-          setCartasRecientes(data.cartas);
-        }
-      } catch {
-        // Silencioso al inicio; el usuario aún puede enviar cartas
-      } finally {
-        if (activo) {
-          setCargandoRecientes(false);
-        }
+      const cartas = await cargarCartasRecientes();
+      if (activo && cartas) {
+        setCartasRecientes(cartas);
       }
+      if (activo) setCargandoRecientes(false);
     }
 
     cargarRecientes();
@@ -153,7 +155,7 @@ export default function CorrespondenciaSanta() {
       });
 
       const data = (await res.json()) as {
-        carta?: RegistroCarta;
+        carta?: Carta;
         error?: string;
       };
 
@@ -167,8 +169,10 @@ export default function CorrespondenciaSanta() {
       }
 
       setPostalActual(data.carta);
-      setCartasRecientes((prev) => [data.carta!, ...prev].slice(0, 30));
       setCarta("");
+      void cargarCartasRecientes().then((cartas) => {
+        if (cartas) setCartasRecientes(cartas);
+      });
     } catch {
       setErrores({
         general:
@@ -542,9 +546,11 @@ export default function CorrespondenciaSanta() {
                     <p className="font-serif italic text-base font-semibold text-[#14532d]">
                       Con cariño, Santa Claus 🎅
                     </p>
-                    <span className="text-xs text-[#57534e]">
-                      {formatearFecha(postalActual.creadaEn)}
-                    </span>
+                    {postalActual.createdAt && (
+                      <span className="text-xs text-[#57534e]">
+                        {formatearFecha(postalActual.createdAt)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -603,14 +609,12 @@ export default function CorrespondenciaSanta() {
                           {item.ciudad}
                         </span>
                       </div>
-                      <span className="text-xs text-[#57534e]">
-                        {formatearFecha(item.creadaEn)}
-                      </span>
+                      {item.createdAt && (
+                        <span className="text-xs text-[#57534e]">
+                          {formatearFecha(item.createdAt)}
+                        </span>
+                      )}
                     </div>
-
-                    <p className="text-sm text-[#44403c] mb-3 italic">
-                      &ldquo;{item.carta}&rdquo;
-                    </p>
 
                     <div className="rounded-lg bg-[#fdf8f0] border-l-4 border-[#991b1b] p-3">
                       <p className="text-xs font-bold uppercase tracking-wide text-[#991b1b] mb-1">
